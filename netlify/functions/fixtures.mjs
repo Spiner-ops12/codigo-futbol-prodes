@@ -5,7 +5,7 @@ export default async () => {
   if (!key) {
     return new Response(
       JSON.stringify({ error: "Falta configurar API_FOOTBALL_KEY" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
+      { status: 500 }
     );
   }
 
@@ -16,42 +16,75 @@ export default async () => {
   desde.setDate(desde.getDate() - 3);
   hasta.setDate(hasta.getDate() + 7);
 
-  const fecha = (d) => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
+  const fecha = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-  const params = new URLSearchParams({
-    from: fecha(desde),
-    to: fecha(hasta),
-    timezone: "America/Argentina/Buenos_Aires"
-  });
+  const url = new URL(
+    "https://v3.football.api-sports.io/fixtures"
+  );
+
+  url.searchParams.set("from", fecha(desde));
+  url.searchParams.set("to", fecha(hasta));
+  url.searchParams.set("season", String(hoy.getFullYear()));
+  url.searchParams.set(
+    "timezone",
+    "America/Argentina/Buenos_Aires"
+  );
 
   try {
-    const respuesta = await fetch(
-      `https://v3.football.api-sports.io/fixtures?${params}`,
-      {
-        headers: {
-          "x-apisports-key": key
-        }
+    const respuesta = await fetch(url, {
+      headers: {
+        "x-apisports-key": key
       }
-    );
+    });
 
     const datos = await respuesta.json();
 
-    return new Response(JSON.stringify(datos), {
-      status: respuesta.ok ? 200 : respuesta.status,
+    if (datos.errors && Object.keys(datos.errors).length > 0) {
+      return new Response(JSON.stringify({
+        error: datos.errors
+      }), {
+        status: 502,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const competiciones = [
+      "liga profesional",
+      "primera nacional",
+      "primera b",
+      "copa argentina",
+      "premier league",
+      "la liga",
+      "serie a",
+      "bundesliga",
+      "ligue 1",
+      "champions league",
+      "europa league",
+      "libertadores",
+      "sudamericana"
+    ];
+
+    const partidos = (datos.response || []).filter((p) => {
+      const liga = (p.league?.name || "").toLowerCase();
+      return competiciones.some(nombre => liga.includes(nombre));
+    });
+
+    return new Response(JSON.stringify({
+      results: partidos.length,
+      response: partidos
+    }), {
+      status: 200,
       headers: {
         "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*"
+        "Cache-Control": "public, max-age=60"
       }
     });
+
   } catch (error) {
     return new Response(
       JSON.stringify({ error: "No se pudieron cargar los partidos" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
+      { status: 500 }
     );
   }
 };
