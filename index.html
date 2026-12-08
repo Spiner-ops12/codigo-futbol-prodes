@@ -124,6 +124,7 @@
   const $ = id => document.getElementById(id);
   const authPanel = $("authPanel"), appPanel = $("appPanel");
   const authMsg = $("authMsg"), matchesMsg = $("matchesMsg"), matchesEl = $("matches");
+  let autoRefreshTimer = null;
 
   function message(el, text, kind="") {
     el.textContent = text;
@@ -330,12 +331,17 @@
 
   auth.onAuthStateChanged(async user => {
     if (user) {
+      if (!autoRefreshTimer) autoRefreshTimer = setInterval(loadMatches, 5 * 60 * 1000);
       authPanel.classList.add("hidden");
       appPanel.classList.remove("hidden");
       $("userEmail").textContent = user.email || user.displayName || "Usuario";
       try { await ensureProfile(user); } catch(e) { message(matchesMsg, "No se pudo crear el perfil: " + e.message, "error"); }
       await loadMatches();
     } else {
+      if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
       appPanel.classList.add("hidden");
       authPanel.classList.remove("hidden");
       matchesEl.replaceChildren();
