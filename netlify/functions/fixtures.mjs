@@ -1,81 +1,57 @@
 
-export default async (request) => {
+export default async () => {
   const key = process.env.API_FOOTBALL_KEY;
 
   if (!key) {
     return new Response(
       JSON.stringify({ error: "Falta configurar API_FOOTBALL_KEY" }),
-      { status: 500 }
+      { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
 
-  const now = new Date();
-  const today = new Date(
-    now.toLocaleString("en-US", {
-      timeZone: "America/Argentina/Buenos_Aires"
-    })
-  );
+  const hoy = new Date();
+  const desde = new Date(hoy);
+  const hasta = new Date(hoy);
 
-  const start = new Date(today);
-  start.setDate(start.getDate() - 3);
+  desde.setDate(desde.getDate() - 3);
+  hasta.setDate(hasta.getDate() + 7);
 
-  const end = new Date(today);
-  end.setDate(end.getDate() + 7);
+  const fecha = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
 
-  const format = d =>
-    `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-
-  const url = new URL(
-    "https://v3.football.api-sports.io/fixtures"
-  );
-
-  url.searchParams.set("from", format(start));
-  url.searchParams.set("to", format(end));
-  url.searchParams.set(
-    "timezone",
-    "America/Argentina/Buenos_Aires"
-  );
+  const params = new URLSearchParams({
+    from: fecha(desde),
+    to: fecha(hasta),
+    timezone: "America/Argentina/Buenos_Aires"
+  });
 
   try {
-    const response = await fetch(url, {
-      headers: { "x-apisports-key": key }
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || (data.errors && Object.keys(data.errors).length)) {
-      return new Response(
-        JSON.stringify({ error: data.errors || "Error de API-Football" }),
-        { status: 502 }
-      );
-    }
-
-    const partidos = (data.response || []).filter(p => {
-      const liga = (p.league.name || "").toLowerCase();
-      const pais = (p.league.country || "").toLowerCase();
-
-      return (
-        (pais.includes("argentina") &&
-          /liga profesional|primera nacional|primera b|copa argentina/i.test(liga)) ||
-        /premier league|la liga|serie a|bundesliga|ligue 1|champions league|europa league|libertadores|sudamericana/i.test(liga)
-      );
-    });
-
-    return new Response(
-      JSON.stringify({ response: partidos }),
+    const respuesta = await fetch(
+      `https://v3.football.api-sports.io/fixtures?${params}`,
       {
-        status: 200,
         headers: {
-          "content-type": "application/json",
-          "cache-control": "public, max-age=60"
+          "x-apisports-key": key
         }
       }
     );
 
+    const datos = await respuesta.json();
+
+    return new Response(JSON.stringify(datos), {
+      status: respuesta.ok ? 200 : respuesta.status,
+      headers: {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*"
+      }
+    });
   } catch (error) {
     return new Response(
-      JSON.stringify({ error: "No se pudo conectar con API-Football" }),
-      { status: 502 }
+      JSON.stringify({ error: "No se pudieron cargar los partidos" }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
 };
