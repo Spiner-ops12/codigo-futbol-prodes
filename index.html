@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Prode | Código Futbolero</title>
+  <style>
+    :root { color-scheme: light; --ink:#171717; --muted:#666; --line:#dedede; --paper:#fff; --soft:#f6f6f6; }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px Arial,Helvetica,sans-serif; }
+    header { border-bottom:1px solid var(--line); padding:18px 16px; }
+    .wrap { max-width:960px; margin:0 auto; padding:0 16px; }
+    .brand { font-size:23px; font-weight:700; letter-spacing:-.5px; }
+    .brand span { font-weight:400; }
+    .sub { color:var(--muted); margin-top:5px; font-size:13px; }
+    main { max-width:960px; margin:26px auto; padding:0 16px 50px; }
+    h1 { font-size:24px; margin:0 0 8px; }
+    h2 { font-size:18px; margin:0 0 12px; }
+    p { line-height:1.45; }
+    .panel { border:1px solid var(--line); padding:18px; border-radius:8px; margin:18px 0; background:#fff; }
+    .muted { color:var(--muted); }
+    .small { font-size:13px; }
+    input,button,select { font:inherit; }
+    input[type=email],input[type=password],input[type=text],input[type=number],select {
+      border:1px solid #bbb; border-radius:5px; padding:10px; background:#fff; color:#111;
+    }
+    input[type=number] { width:62px; text-align:center; }
+    button { border:1px solid #222; border-radius:5px; padding:10px 14px; background:#fff; color:#111; cursor:pointer; }
+    button.primary { background:#171717; color:#fff; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .authgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; max-width:520px; }
+    .authgrid input { width:100%; }
+    .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+    .match { border-top:1px solid var(--line); padding:15px 0; }
+    .match:first-child { border-top:0; }
+    .matchtop { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    .league { font-weight:700; }
+    .date { color:var(--muted); font-size:13px; }
+    .teams { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:12px; }
+    .team { display:flex; align-items:center; gap:9px; min-width:0; }
+    .team.away { justify-content:flex-end; text-align:right; }
+    .team img { width:34px; height:34px; object-fit:contain; flex:none; }
+    .teamname { overflow-wrap:anywhere; }
+    .score { display:flex; align-items:center; gap:6px; }
+    .vs { color:var(--muted); font-size:12px; }
+    .status { font-size:12px; color:var(--muted); margin-top:8px; }
+    .hidden { display:none !important; }
+    .notice { padding:11px 12px; background:var(--soft); border-left:3px solid #777; margin:12px 0; font-size:14px; }
+    .error { color:#a40000; }
+    .success { color:#176b2c; }
+    .userbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    @media(max-width:560px) {
+      .authgrid { grid-template-columns:1fr; }
+      .teams { gap:5px; }
+      .team { gap:5px; }
+      .team img { width:26px; height:26px; }
+      input[type=number] { width:48px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">CÓDIGO <span>FUTBOLERO</span></div>
+    <div class="sub">PRODE · Pronosticá los resultados de los partidos</div>
+  </div>
+</header>
+<main>
+  <h1>Prode Código Futbolero</h1>
+  <p class="muted">Registrate o iniciá sesión para guardar tus pronósticos. Cada cuenta ve únicamente sus propias predicciones.</p>
+
+  <section id="authPanel" class="panel">
+    <h2>Ingresar o crear cuenta</h2>
+    <div class="authgrid">
+      <input id="email" type="email" placeholder="Correo electrónico" autocomplete="email">
+      <input id="password" type="password" placeholder="Contraseña" autocomplete="current-password">
+    </div>
+    <div class="actions">
+      <button class="primary" id="loginBtn">Iniciar sesión</button>
+      <button id="registerBtn">Crear cuenta</button>
+      <button id="googleBtn">Continuar con Google</button>
+    </div>
+    <div id="authMsg" class="small" role="status"></div>
+  </section>
+
+  <section id="appPanel" class="hidden">
+    <div class="panel">
+      <div class="userbar">
+        <div><strong id="userEmail"></strong><div class="small muted">Tu cuenta de Prode</div></div>
+        <button id="logoutBtn">Cerrar sesión</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="userbar">
+        <h2>Partidos disponibles</h2>
+        <button id="reloadBtn">Actualizar</button>
+      </div>
+      <div class="small muted">Los partidos se mostrarán cuando estén cargados en la base de datos de Código Futbolero.</div>
+      <div id="matchesMsg" class="notice">Cargando partidos...</div>
+      <div id="matches"></div>
+    </div>
+  </section>
+  <p class="small muted">Los pronósticos se guardan en Firebase. No compartas tu contraseña con nadie.</p>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+  // Configuración de la aplicación Firebase de Código Futbolero.
+  const firebaseConfig = {
+    apiKey: "AIzaSyA3hNZc7Vi-FB5_26igcOXi8Vf2-YaqRZc",
+    authDomain: "codigo-futbol-prodes-dec0d.firebaseapp.com",
+    projectId: "codigo-futbol-prodes-dec0d",
+    storageBucket: "codigo-futbol-prodes-dec0d.firebasestorage.app",
+    messagingSenderId: "240317044994",
+    appId: "1:240317044994:web:9ec009b8faacb5c1ff4a1b"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  const $ = id => document.getElementById(id);
+  const authPanel = $("authPanel"), appPanel = $("appPanel");
+  const authMsg = $("authMsg"), matchesMsg = $("matchesMsg"), matchesEl = $("matches");
+
+  function message(el, text, kind="") {
+    el.textContent = text;
+    el.className = "small " + kind;
+  }
+  function getEmail() { return $("email").value.trim(); }
+  function getPassword() { return $("password").value; }
+
+  async function ensureProfile(user) {
+    const ref = db.collection("usuarios").doc(user.uid);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      await ref.set({
+        nombre: user.displayName || (user.email ? user.email.split("@")[0] : "Usuario"),
+        email: user.email || "",
+        fechaRegistro: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  }
+
+  $("registerBtn").addEventListener("click", async () => {
+    message(authMsg, "Creando cuenta...");
+    try {
+      const cred = await auth.createUserWithEmailAndPassword(getEmail(), getPassword());
+      await ensureProfile(cred.user);
+      message(authMsg, "Cuenta creada correctamente.", "success");
+    } catch (e) { message(authMsg, friendlyError(e), "error"); }
+  });
+
+  $("loginBtn").addEventListener("click", async () => {
+    message(authMsg, "Ingresando...");
+    try {
+      await auth.signInWithEmailAndPassword(getEmail(), getPassword());
+      message(authMsg, "Sesión iniciada.", "success");
+    } catch (e) { message(authMsg, friendlyError(e), "error"); }
+  });
+
+  $("googleBtn").addEventListener("click", async () => {
+    message(authMsg, "Abriendo Google...");
+    try {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      await auth.signInWithPopup(provider);
+    } catch (e) { message(authMsg, friendlyError(e), "error"); }
+  });
+
+  $("logoutBtn").addEventListener("click", () => auth.signOut());
+  $("reloadBtn").addEventListener("click", loadMatches);
+
+  function friendlyError(e) {
+    const map = {
+      "auth/invalid-email":"El correo no es válido.",
+      "auth/missing-password":"Escribí tu contraseña.",
+      "auth/weak-password":"La contraseña debe tener al menos 6 caracteres.",
+      "auth/email-already-in-use":"Ese correo ya tiene una cuenta.",
+      "auth/user-not-found":"No encontramos una cuenta con ese correo.",
+      "auth/wrong-password":"La contraseña no es correcta.",
+      "auth/invalid-credential":"El correo o la contraseña no son correctos.",
+      "auth/popup-blocked":"El navegador bloqueó la ventana de Google. Permití las ventanas emergentes e intentá otra vez.",
+      "auth/unauthorized-domain":"Este dominio todavía no está autorizado en Firebase Authentication."
+    };
+    return map[e.code] || ("Ocurrió un error: " + (e.message || e.code));
+  }
+
+  function asDate(value) {
+    if (!value) return null;
+    if (value.toDate) return value.toDate();
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function fmtDate(value) {
+    const d = asDate(value);
+    return d ? d.toLocaleString("es-AR", {dateStyle:"medium", timeStyle:"short"}) : "Fecha a confirmar";
+  }
+  function safeText(v) { return String(v ?? ""); }
+
+  function renderMatch(m, predictions) {
+    const id = String(m.id || m.idEvento || "");
+    const saved = predictions[id] || {};
+    const kickoff = asDate(m.fechaInicio);
+    const started = kickoff ? kickoff.getTime() <= Date.now() : false;
+    const statusText = String(m.estado || "").toLowerCase();
+    const finished = ["ft", "aet", "pen", "match finished", "finished"].some(x => statusText.includes(x));
+    const hasScore = Number.isInteger(m.golesLocal) && Number.isInteger(m.golesVisitante);
+    const wrap = document.createElement("div");
+    wrap.className = "match";
+    const top = document.createElement("div");
+    top.className = "matchtop";
+    const league = document.createElement("span");
+    league.className = "league";
+    league.textContent = safeText(m.competicion || "Competición");
+    const date = document.createElement("span");
+    date.className = "date";
+    date.textContent = fmtDate(m.fechaInicio);
+    top.append(league, date);
+    const teams = document.createElement("div");
+    teams.className = "teams";
+
+    function teamNode(name, crest, away=false) {
+      const el = document.createElement("div");
+      el.className = "team" + (away ? " away" : "");
+      if (crest) {
+        const img = document.createElement("img");
+        img.src = crest;
+        img.alt = "";
+        img.onerror = () => img.remove();
+        el.appendChild(img);
+      }
+      const label = document.createElement("span");
+      label.className = "teamname";
+      label.textContent = safeText(name || "Equipo");
+      el.appendChild(label);
+      return el;
+    }
+
+    const local = teamNode(m.local, m.escudoLocal);
+    const away = teamNode(m.visitante, m.escudoVisitante, true);
+    const score = document.createElement("div");
+    score.className = "score";
+    const homeInput = document.createElement("input");
+    homeInput.type = "number"; homeInput.min = "0"; homeInput.max = "20";
+    homeInput.step = "1"; homeInput.placeholder = "0";
+    homeInput.setAttribute("aria-label", "Goles de " + safeText(m.local));
+    homeInput.value = Number.isInteger(saved.golesLocal) ? saved.golesLocal : "";
+    const dash = document.createElement("span"); dash.className = "vs"; dash.textContent = "—";
+    const awayInput = document.createElement("input");
+    awayInput.type = "number"; awayInput.min = "0"; awayInput.max = "20";
+    awayInput.step = "1"; awayInput.placeholder = "0";
+    awayInput.setAttribute("aria-label", "Goles de " + safeText(m.visitante));
+    awayInput.value = Number.isInteger(saved.golesVisitante) ? saved.golesVisitante : "";
+    score.append(homeInput, dash, awayInput);
+    teams.append(local, score, away);
+
+    const status = document.createElement("div");
+    status.className = "status";
+    if (hasScore) {
+      status.textContent = (finished ? "Finalizado · " : started ? "En juego · " : "Resultado informado · ") +
+        "Resultado: " + m.golesLocal + " - " + m.golesVisitante;
+    } else {
+      status.textContent = started ? "El partido ya comenzó: los pronósticos están cerrados." : "Ingresá el resultado que pronosticás.";
+    }
+
+    const save = document.createElement("button");
+    save.className = "primary";
+    save.textContent = "Guardar pronóstico";
+    save.disabled = started;
+    save.addEventListener("click", async () => {
+      const a = homeInput.value, b = awayInput.value;
+      if (a === "" || b === "" || !Number.isInteger(Number(a)) || !Number.isInteger(Number(b)) ||
+          Number(a) < 0 || Number(b) < 0 || Number(a) > 20 || Number(b) > 20) {
+        status.textContent = "Ingresá dos números enteros entre 0 y 20.";
+        return;
+      }
+      save.disabled = true;
+      status.textContent = "Guardando...";
+      try {
+        const user = auth.currentUser;
+        if (!user) throw new Error("Tu sesión terminó. Volvé a ingresar.");
+        await db.collection("usuarios").doc(user.uid)
+          .collection("pronosticos").doc(id).set({
+            partidoId: id,
+            golesLocal: Number(a),
+            golesVisitante: Number(b),
+            actualizado: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        status.textContent = "Pronóstico guardado.";
+      } catch (e) {
+        status.textContent = "No se pudo guardar: " + e.message;
+      } finally { save.disabled = started; }
+    });
+    wrap.append(top, teams, status, save);
+    return wrap;
+  }
+
+  async function loadMatches() {
+    matchesEl.replaceChildren();
+    message(matchesMsg, "Buscando partidos actualizados...");
+    try {
+      const user = auth.currentUser;
+      if (!user) return;
+
+      const [response, predictionsSnap] = await Promise.all([
+        fetch("/.netlify/functions/fixtures", { cache: "no-store" }),
+        db.collection("usuarios").doc(user.uid).collection("pronosticos").get()
+      ]);
+      if (!response.ok) throw new Error("La fuente de partidos respondió con un error (" + response.status + ").");
+      const data = await response.json();
+      if (data.error) throw new Error(data.error);
+      const matches = Array.isArray(data.response) ? data.response : [];
+      const predictions = {};
+      predictionsSnap.forEach(d => predictions[d.id] = d.data());
+
+      if (!matches.length) {
+        message(matchesMsg, "La fuente no informó partidos para estas competiciones en este momento. Probá actualizar más tarde.");
+        return;
+      }
+
+      message(matchesMsg, matches.length + " partido(s) encontrados · Datos de " +
+        safeText(data.source || "fuente externa") + ".");
+      matches.forEach(match => matchesEl.appendChild(renderMatch(match, predictions)));
+    } catch (e) {
+      message(matchesMsg, "No se pudieron cargar los partidos: " + e.message, "error");
+    }
+  }
+
+  auth.onAuthStateChanged(async user => {
+    if (user) {
+      authPanel.classList.add("hidden");
+      appPanel.classList.remove("hidden");
+      $("userEmail").textContent = user.email || user.displayName || "Usuario";
+      try { await ensureProfile(user); } catch(e) { message(matchesMsg, "No se pudo crear el perfil: " + e.message, "error"); }
+      await loadMatches();
+    } else {
+      appPanel.classList.add("hidden");
+      authPanel.classList.remove("hidden");
+      matchesEl.replaceChildren();
+      message(matchesMsg, "");
+    }
+  });
+</script>
+</body>
+</html>
