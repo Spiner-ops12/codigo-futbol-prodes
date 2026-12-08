@@ -66,26 +66,32 @@ export default async () => {
       const season = competition.season();
       const seasonUrl = BASE + "/eventsseason.php?id=" + competition.id + "&s=" + encodeURIComponent(season);
       const nextUrl = BASE + "/eventsnextleague.php?id=" + competition.id;
-      const [seasonEvents, nextEvents] = await Promise.all([
+      const pastUrl = BASE + "/eventspastleague.php?id=" + competition.id;
+      const [seasonEvents, nextEvents, pastEvents] = await Promise.all([
         getEvents(seasonUrl),
-        getEvents(nextUrl)
+        getEvents(nextUrl),
+        getEvents(pastUrl)
       ]);
 
-      // El plan gratuito devuelve hasta 15 eventos de temporada. Tomamos los
-      // encuentros cercanos y los próximos, pero nunca cargamos la lista de pasados.
+      // Los próximos partidos se usan para pronosticar; los pasados solo sirven
+      // para calcular puntos cuando la fuente ya informa el resultado.
       const nearby = seasonEvents.filter(event => {
         const day = event.dateEvent || "";
         return day >= fromDay && day <= toDay;
       });
-      return [...nearby, ...nextEvents].map(event => toMatch(event, competition));
+      return {
+        upcoming: [...nearby, ...nextEvents].map(event => toMatch(event, competition)),
+        past: pastEvents.map(event => toMatch(event, competition))
+      };
     }));
 
-    const unique = new Map();
-    for (const match of all.flat()) {
-      if (match.id) unique.set(match.id, match);
+    const upcomingById = new Map();
+    const pastById = new Map();
+    for (const group of all) {
+      for (const match of group.upcoming) if (match.id) upcomingById.set(match.id, match);
+      for (const match of group.past) if (match.id) pastById.set(match.id, match);
     }
-    const matches = [...unique.values()]
-      // Solo partidos que todavía no comenzaron y no tienen resultado cargado.
+    const matches = [...upcomingById.values()]
       .filter(match => {
         const kickoff = new Date(match.fechaInicio).getTime();
         return Number.isFinite(kickoff) &&
@@ -93,15 +99,24 @@ export default async () => {
           match.golesLocal === null &&
           match.golesVisitante === null;
       })
-      .sort((a, b) =>
-        new Date(a.fechaInicio).getTime() - new Date(b.fechaInicio).getTime()
-      );
+      .sort((a, b) => new Date(a.fechaInicio).getTime() - new Date(b.fechaInicio).getTime());
+
+    const completed = [...pastById.values()]
+      .filter(match => {
+        const kickoff = new Date(match.fechaInicio).getTime();
+        return Number.isFinite(kickoff) &&
+          kickoff < now.getTime() &&
+          Number.isInteger(match.golesLocal) &&
+          Number.isInteger(match.golesVisitante);
+      })
+      .sort((a, b) => new Date(b.fechaInicio).getTime() - new Date(a.fechaInicio).getTime());
 
     return new Response(JSON.stringify({
       source: "TheSportsDB",
       updatedAt: new Date().toISOString(),
       results: matches.length,
-      response: matches
+      response: matches,
+      completed
     }), {
       status: 200,
       headers: {
