@@ -66,30 +66,36 @@ export default async () => {
       const season = competition.season();
       const seasonUrl = BASE + "/eventsseason.php?id=" + competition.id + "&s=" + encodeURIComponent(season);
       const nextUrl = BASE + "/eventsnextleague.php?id=" + competition.id;
-      const pastUrl = BASE + "/eventspastleague.php?id=" + competition.id;
-
-      const [seasonEvents, nextEvents, pastEvents] = await Promise.all([
+      const [seasonEvents, nextEvents] = await Promise.all([
         getEvents(seasonUrl),
-        getEvents(nextUrl),
-        getEvents(pastUrl)
+        getEvents(nextUrl)
       ]);
 
-      // El plan gratuito devuelve hasta 15 eventos de temporada. Filtramos fechas
-      // cercanas y agregamos el próximo y el último partido que informa la API.
+      // El plan gratuito devuelve hasta 15 eventos de temporada. Tomamos los
+      // encuentros cercanos y los próximos, pero nunca cargamos la lista de pasados.
       const nearby = seasonEvents.filter(event => {
         const day = event.dateEvent || "";
         return day >= fromDay && day <= toDay;
       });
-      return [...nearby, ...nextEvents, ...pastEvents].map(event => toMatch(event, competition));
+      return [...nearby, ...nextEvents].map(event => toMatch(event, competition));
     }));
 
     const unique = new Map();
     for (const match of all.flat()) {
       if (match.id) unique.set(match.id, match);
     }
-    const matches = [...unique.values()].sort((a, b) =>
-      new Date(a.fechaInicio).getTime() - new Date(b.fechaInicio).getTime()
-    );
+    const matches = [...unique.values()]
+      // Solo partidos que todavía no comenzaron y no tienen resultado cargado.
+      .filter(match => {
+        const kickoff = new Date(match.fechaInicio).getTime();
+        return Number.isFinite(kickoff) &&
+          kickoff > now.getTime() &&
+          match.golesLocal === null &&
+          match.golesVisitante === null;
+      })
+      .sort((a, b) =>
+        new Date(a.fechaInicio).getTime() - new Date(b.fechaInicio).getTime()
+      );
 
     return new Response(JSON.stringify({
       source: "TheSportsDB",
