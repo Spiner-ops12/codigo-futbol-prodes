@@ -49,6 +49,9 @@
     .error { color:#a40000; }
     .success { color:#176b2c; }
     .userbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .points-total { font-size:28px; font-weight:700; margin:8px 0; }
+    .points-row { border-top:1px solid var(--line); padding:10px 0; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .points-row:first-child { border-top:0; }
     @media(max-width:560px) {
       .authgrid { grid-template-columns:1fr; }
       .teams { gap:5px; }
@@ -95,9 +98,15 @@
         <h2>Partidos disponibles</h2>
         <button id="reloadBtn">Actualizar</button>
       </div>
-      <div class="small muted">Los partidos se mostrarán cuando estén cargados en la base de datos de Código Futbolero.</div>
+      <div class="small muted">Los partidos futuros se actualizan automáticamente. Los pronósticos se cierran cuando empieza cada encuentro.</div>
       <div id="matchesMsg" class="notice">Cargando partidos...</div>
       <div id="matches"></div>
+    </div>
+    <div class="panel">
+      <h2>Mis puntos</h2>
+      <div id="pointsTotal" class="points-total">0 puntos</div>
+      <div id="pointsMsg" class="small muted">Los puntos se calculan cuando la fuente informa los resultados finales.</div>
+      <div id="pointsBreakdown"></div>
     </div>
   </section>
   <p class="small muted">Los pronósticos se guardan en Firebase. No compartas tu contraseña con nadie.</p>
@@ -298,6 +307,56 @@
     return wrap;
   }
 
+  function resultSign(home, away) {
+    return home > away ? 1 : home < away ? -1 : 0;
+  }
+
+  function renderPoints(completed, predictions) {
+    const totalEl = $("pointsTotal");
+    const msgEl = $("pointsMsg");
+    const listEl = $("pointsBreakdown");
+    listEl.replaceChildren();
+    let total = 0;
+    let evaluated = 0;
+
+    for (const match of completed) {
+      const id = String(match.id || match.idEvento || "");
+      const prediction = predictions[id];
+      if (!prediction || !Number.isInteger(prediction.golesLocal) ||
+          !Number.isInteger(prediction.golesVisitante) ||
+          !Number.isInteger(match.golesLocal) || !Number.isInteger(match.golesVisitante)) continue;
+
+      const exact = prediction.golesLocal === match.golesLocal &&
+        prediction.golesVisitante === match.golesVisitante;
+      const correctOutcome = resultSign(prediction.golesLocal, prediction.golesVisitante) ===
+        resultSign(match.golesLocal, match.golesVisitante);
+      const points = exact ? 3 : correctOutcome ? 1 : 0;
+      total += points;
+      evaluated++;
+
+      const row = document.createElement("div");
+      row.className = "points-row";
+      const detail = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = safeText(match.local) + " " + match.golesLocal + " - " +
+        match.golesVisitante + " " + safeText(match.visitante);
+      const sub = document.createElement("div");
+      sub.className = "small muted";
+      sub.textContent = "Tu pronóstico: " + prediction.golesLocal + " - " +
+        prediction.golesVisitante;
+      detail.append(title, sub);
+      const score = document.createElement("strong");
+      score.textContent = "+" + points + (points === 1 ? " punto" : " puntos");
+      row.append(detail, score);
+      listEl.appendChild(row);
+    }
+
+    totalEl.textContent = total + (total === 1 ? " punto" : " puntos");
+    msgEl.textContent = evaluated
+      ? evaluated + " partido(s) evaluado(s). Exacto: 3 puntos · Resultado acertado: 1 punto · Incorrecto: 0 puntos."
+      : "Todavía no hay pronósticos tuyos con resultados finales disponibles.";
+  }
+
   async function loadMatches() {
     matchesEl.replaceChildren();
     message(matchesMsg, "Buscando partidos actualizados...");
@@ -313,8 +372,10 @@
       const data = await response.json();
       if (data.error) throw new Error(data.error);
       const matches = Array.isArray(data.response) ? data.response : [];
+      const completed = Array.isArray(data.completed) ? data.completed : [];
       const predictions = {};
       predictionsSnap.forEach(d => predictions[d.id] = d.data());
+      renderPoints(completed, predictions);
 
       if (!matches.length) {
         message(matchesMsg, "La fuente no informó partidos para estas competiciones en este momento. Probá actualizar más tarde.");
